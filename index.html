@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab Portal</title>
+<link rel="stylesheet" href="css/style.css?v=12051209">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">&lt;/&gt;</span><span id="portalTitle">Lab Portal</span></div>
+  <div class="topright"><span id="guardBadge" class="guard hidden"></span><span id="who"></span><button class="btn ghost small hidden" id="logoutBtn">Log out</button></div>
+</header>
+
+<main>
+  <section id="loginView" class="center hidden">
+    <div class="card login">
+      <h2>Student login</h2>
+      <label>User ID (roll number)<input id="uid" autocomplete="username"></label>
+      <label>Password<input id="pw" type="password" autocomplete="current-password"></label>
+      <button class="btn primary wide" id="loginBtn">Log in</button>
+      <div id="loginMsg" class="bad small"></div>
+      <p class="muted small">First time? Your password is your user ID. You will be asked to change it.</p>
+      <p id="demoNote" class="note small hidden">DEMO mode (no Apps Script URL in config.js): data is kept only in this browser. Try user <b>test1</b>, password <b>test1</b>.</p>
+    </div>
+  </section>
+
+  <section id="pwView" class="center hidden">
+    <div class="card login">
+      <h2>Set a new password</h2>
+      <label>New password<input id="np1" type="password" autocomplete="new-password"></label>
+      <label>Type it again<input id="np2" type="password" autocomplete="new-password"></label>
+      <button class="btn primary wide" id="pwBtn">Save password</button>
+      <div id="pwMsg" class="bad small"></div>
+    </div>
+  </section>
+
+  <section id="homeView" class="hidden">
+    <nav class="tabs" id="homeTabs"></nav>
+    <div id="homeBody"></div>
+  </section>
+
+  <section id="workView" class="hidden"></section>
+</main>
+
+<div id="modal" class="modal hidden"></div>
+<div id="fsOverlay" class="modal hidden"><div class="modal-card"><h3>You left full screen</h3><p>This was counted as a warning. Go back to full screen to continue.</p><button class="btn primary" id="fsBack">Return to full screen</button></div></div>
+<div id="toasts"></div>
+<footer class="credit" id="credit"></footer>
+
+<script src="js/config.js?v=12051209"></script>
+<script src="js/core.js?v=12051209"></script>
+<script src="js/api.js?v=12051209"></script>
+<script src="js/runner.js?v=12051209"></script>
+<script src="js/grader.js?v=12051209"></script>
+<script src="js/editor.js?v=12051209"></script>
+<script src="js/app.js?v=12051209"></script>
+</body>
+</html>

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teacher</title>
+<link rel="stylesheet" href="css/style.css?v=12051209">
+<style>.modal-card.wide{max-width:980px} main{max-width:1700px}</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">&lt;/&gt;</span><span id="portalTitle">Teacher</span></div>
+  <div class="topright"><a href="index.html" style="color:#fff">Student page</a><button class="btn ghost small hidden" id="tLogout">Log out</button></div>
+</header>
+<main>
+  <section id="tLoginView" class="center">
+    <div class="card login">
+      <h2>Teacher login</h2>
+      <label>Teacher key<input id="tkey" type="password"></label>
+      <button class="btn primary wide" id="tLoginBtn">Open</button>
+      <div id="tMsg" class="bad small"></div>
+      <p id="demoNote" class="note small hidden">DEMO mode: the key is <b>teacher123</b>.</p>
+    </div>
+  </section>
+  <section id="tMain" class="hidden">
+    <nav class="tabs" id="tTabs">
+      <button class="tab" data-tab="items">Weeks &amp; Items</button>
+      <button class="tab" data-tab="subs">Submissions</button>
+      <button class="tab" data-tab="report">CIE Report</button>
+      <button class="tab" data-tab="students">Students</button>
+      <button class="tab" data-tab="settings">Settings</button>
+      <button class="tab" data-tab="events">Events</button>
+    </nav>
+    <div id="tBody"></div>
+  </section>
+</main>
+<div id="modal" class="modal hidden"></div>
+<div id="toasts"></div>
+<footer class="credit" id="credit"></footer>
+<script src="js/config.js?v=12051209"></script>
+<script src="js/core.js?v=12051209"></script>
+<script src="js/api.js?v=12051209"></script>
+<script src="js/runner.js?v=12051209"></script>
+<script src="js/grader.js?v=12051209"></script>
+<script src="js/qrcode.js?v=12051209"></script>
+<script src="js/teacher.js?v=12051209"></script>
+</body>
+</html>

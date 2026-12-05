@@ -54,6 +54,8 @@
     }
     /* C only: compile + run a complete source with stdin / argv */
     runC(code, stdin, args, timeoutMs) { return this._job({ type: 'run', code, stdin: stdin || '', args: args || [] }, timeoutMs); }
+    /* C only: input/output test, input fed line by line */
+    runCio(code, stdin, timeoutMs) { return this._job({ type: 'iorun', code, stdin: stdin || '' }, timeoutMs); }
     /* Python only */
     runPy(files, mode, code, stdin, timeoutMs) { return this._job({ type: 'test', files, main: mainFile(files), mode, code: code || '', stdin: stdin || '' }, timeoutMs || pyTimeout(files, code)); }
   }

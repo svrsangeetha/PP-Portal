@@ -18,7 +18,7 @@
     return String(out || '').replace(/\r/g, '').split('\n').map(l => l.trim().split(/\s+/).join(' ')).filter(l => l !== '').join('\n');
   }
   function hashOf(itemId, testId, out) { return sha256(itemId + '|' + testId + '|' + normalize(out)); }
-  function tokenize(s) { return (String(s || '').match(/-?\d+(?:\.\d+)?|[A-Za-z_][A-Za-z_0-9]*/g) || []).map(t => t.toLowerCase()); }
+  function tokenize(s) { return (String(s || '').match(/-?\d+(?:\.\d+)?|[A-Za-z]+/g) || []).map(t => t.toLowerCase()); }
   function numbersOnly(s) { return String(s || '').match(/-?\d+(?:\.\d+)?/g) || []; }
   function encTokens(arr) { return btoa(unescape(encodeURIComponent(JSON.stringify(arr)))).split('').reverse().join(''); }
   function decTokens(s) { try { return JSON.parse(decodeURIComponent(escape(atob(String(s || '').split('').reverse().join(''))))); } catch (e) { return []; } }
@@ -93,7 +93,7 @@
         }
       }
       if (!compileErrors) for (const t of ioTests) {
-        const r = await runner.runC(student, t.stdin || '', []);
+        const r = await runner.runCio(student, t.stdin || '');
         if (r.status === 'compile') { compileErrors = cleanErrors(r.errors); break; }
         outputs[t.id] = r;
       }

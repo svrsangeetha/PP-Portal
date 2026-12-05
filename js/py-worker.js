@@ -148,7 +148,9 @@ self.onmessage = async (e) => {
     let out = '', errText = '', result;
     const lines = String(m.stdin || '').replace(/\r/g, '').split('\n'); if (lines.length && lines[lines.length - 1] === '') lines.pop();
     let idx = 0;
-    sink = { out: s => { out += s; }, err: s => { errText += s; }, next: () => idx < lines.length ? lines[idx++] : null };
+    /* in io tests a new line is added where the program reads input (as if the student pressed Enter),
+       so a prompt like "Enter name" is not glued to the next output */
+    sink = { out: s => { out += s; }, err: s => { errText += s; }, next: () => { if (idx < lines.length) { if (m.mode === 'io') out += '\n'; return lines[idx++]; } return null; } };
     try {
       await withPackages(files, m.code);
       py.globals.get('__portal_mode').set(0, 'test');

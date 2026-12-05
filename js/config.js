@@ -4,7 +4,7 @@
 window.CONFIG = {
   /* Paste the Web App URL of your Google Apps Script deployment here (ends with /exec).
      Leave it empty ("") to try the portal in DEMO mode (data stays in this browser only). */
-  APPS_SCRIPT_URL: "",
+  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbyhM6280k7YBPhyFeADGSp7MKdFR_9sw3GlXYOyOYGLtQw_TxFmn45f6mZWRnl5GAPs/exec",
 
   LANGUAGE: 'python',                             /* 'c' or 'python' */
   PORTAL_TITLE: 'Python Programming Lab (26CSC06)',

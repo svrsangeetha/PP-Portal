@@ -90,7 +90,7 @@
         <td><input class="wf" data-f="LabDate" value="${esc(w.LabDate)}" style="width:110px"></td><td><input class="wf" data-f="Deadline" value="${esc(w.Deadline)}" style="width:140px"></td>
         ${['Open', 'Count', 'PrelabRequired', 'AllowLate'].map(f => { const opts = f === 'Count' ? ['AUTO', 'Y', 'N'] : ['Y', 'N']; const cur = String(w[f] || (f === 'Count' ? 'AUTO' : f === 'AllowLate' ? 'Y' : 'N')).toUpperCase();
           return `<td><select class="wf" data-f="${f}">${opts.map(o => `<option ${cur === o || (o.length === 1 && cur.startsWith(o) && cur !== 'AUTO') ? 'selected' : ''}>${o}</option>`).join('')}</select></td>`; }).join('')}
-        <td><button class="btn small" data-savew="${esc(w.Key)}">Save</button></td></tr>`).join('')}
+        <td class="row"><button class="btn small" data-savew="${esc(w.Key)}">Save</button><button class="btn small ghost" data-addto="${esc(w.Key)}" title="Add a program to this week">+ Program</button></td></tr>`).join('')}
       </tbody></table></div></div>`;
     html += `<div class="card"><div class="row" style="justify-content:space-between"><h3>Programs, quizzes, assignments, tests</h3>
       <div class="row"><select id="kindFilter"><option value="">All kinds</option>${KINDS.map(k => `<option value="${k}" ${S.kindFilter === k ? 'selected' : ''}>${KIND_LABEL[k]}</option>`).join('')}</select>
@@ -110,6 +110,7 @@
     });
     $('kindFilter').onchange = e => { S.kindFilter = e.target.value; renderItems(); };
     $('addItem').onclick = () => editItem(null);
+    $('tBody').querySelectorAll('[data-addto]').forEach(b => b.onclick = () => editItem(null, { Week: b.dataset.addto, Kind: 'lab' }));
     $('tBody').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editItem(S.data.items.find(i => i.Key === b.dataset.edit)));
     $('tBody').querySelectorAll('[data-qr]').forEach(b => b.onclick = () => showQR(b.dataset.qr));
   }
@@ -150,9 +151,28 @@
     return out;
   }
 
-  function editItem(item) {
+  /* Suggested ID and order for a new item, e.g. week 3 lab -> PY3A, PY3B ...; pre-lab -> PY3-PRE; viva -> PY3-VIVA;
+     assignment -> ASG1; practical test -> T1-1; slip test -> SLIP1 */
+  const PREFIX = C.ITEM_PREFIX || (LANG === 'python' ? 'PY' : 'DS');
+  function suggestId(kind, week) {
+    const have = new Set(S.data.items.map(i => String(i.Key).toUpperCase()));
+    const free = (c) => !have.has(c.toUpperCase());
+    week = String(week || '').trim();
+    if (kind === 'lab') { if (!week) return ''; for (const L of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') { const c = PREFIX + week + L; if (free(c)) return c; } return ''; }
+    if (kind === 'prelab' || kind === 'viva') { if (!week) return ''; const base = PREFIX + week + (kind === 'prelab' ? '-PRE' : '-VIVA'); if (free(base)) return base; for (let n = 2; n < 50; n++) if (free(base + n)) return base + n; return ''; }
+    const base = kind === 'assignment' ? 'ASG' : kind === 'slip' ? 'SLIP' : ((week || 'T1').toUpperCase() + '-');
+    for (let n = 1; n < 500; n++) if (free(base + n)) return base + n;
+    return '';
+  }
+  function suggestOrder(kind, week) {
+    if (kind === 'prelab') return '0';
+    if (kind === 'viva') return '99';
+    const same = S.data.items.filter(i => kindOf(i) === kind && String(i.Week) === String(week).trim());
+    return String(same.reduce((m, i) => Math.max(m, num(i.Order)), 0) + 1);
+  }
+  function editItem(item, preset) {
     const isNew = !item;
-    item = item || { Key: '', Kind: 'lab', Week: '', Order: '1', Title: '', Description: '', Starter: '', Tests: '{"tests":[]}', Reference: '{}', Marks: '10', Visible: 'Y' };
+    item = item || Object.assign({ Key: '', Kind: 'lab', Week: '', Order: '1', Title: '', Description: '', Starter: '', Tests: '{"tests":[]}', Reference: '{}', Marks: '10', Visible: 'Y' }, preset || {});
     const kind = kindOf(item), tests = json(item.Tests, {}), ref = json(item.Reference, {}), extra = json(item.Extra, {});
     const starterFiles = Object.assign({ [MAIN]: item.Starter || '' }, extra.files || {});
     const refFiles = typeof ref.solution === 'string' ? { [MAIN]: ref.solution } : (ref.solution || { [MAIN]: '' });
@@ -161,18 +181,23 @@
     S.edit = { item, isNew, tests: tRows };
     $('tBody').innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h3>${isNew ? 'New item' : 'Edit ' + esc(item.Key)}</h3><div class="row"><span class="muted small" id="rt"></span><button class="btn ghost small" id="eBack">← Back to list</button></div></div>
       <div class="formgrid">
-        <label>Item ID (unique)<input id="eKey" value="${esc(item.Key)}" ${isNew ? '' : 'readonly'}></label>
         <label>Kind<select id="eKind">${KINDS.map(k => `<option value="${k}" ${k === kind ? 'selected' : ''}>${KIND_LABEL[k]}</option>`).join('')}</select></label>
-        <label>Week (1, 2 … or T1 / T2 for tests)<input id="eWeek" value="${esc(item.Week)}"></label>
-        <label>Order<input id="eOrder" value="${esc(item.Order)}"></label>
+        <label>Week (1, 2 … or T1 / T2 for tests)<input id="eWeek" list="weekList" value="${esc(item.Week)}"><datalist id="weekList">${S.data.weeks.map(w => `<option value="${esc(w.Key)}">`).join('')}<option value="T1"><option value="T2"></datalist></label>
+        <label>Item ID ${isNew ? '<span class="muted small">(filled in for you)</span>' : ''}<input id="eKey" value="${esc(item.Key)}" ${isNew ? '' : 'readonly'}></label>
         <label>Marks<input id="eMarks" value="${esc(item.Marks)}"></label>
         <label>CO<input id="eCO" value="${esc(item.CO)}"></label>
+      </div>
+      <details id="eMore" ${(item.OpenFrom || item.OpenTill || num(item.Duration) || item.Group || String(item.Visible).toUpperCase() === 'N' || ['assignment', 'test', 'slip'].includes(kind)) ? 'open' : ''}>
+        <summary class="small" style="cursor:pointer;color:var(--brand)">More options (order, open time, duration, group, visible)</summary>
+        <div class="formgrid">
+        <label>Order (position in the week)<input id="eOrder" value="${esc(item.Order)}"></label>
         <label>Open from (optional)<input id="eFrom" value="${esc(item.OpenFrom)}" placeholder="2026-12-10 09:00"></label>
         <label>Open till (optional)<input id="eTill" value="${esc(item.OpenTill)}" placeholder="2026-12-10 12:00"></label>
         <label>Duration in minutes (0 = none)<input id="eDur" value="${esc(item.Duration)}"></label>
         <label>Group (same group = one item per student)<input id="eGroup" value="${esc(item.Group)}"></label>
         <label>Visible<select id="eVis"><option ${String(item.Visible || 'Y').toUpperCase() !== 'N' ? 'selected' : ''}>Y</option><option ${String(item.Visible).toUpperCase() === 'N' ? 'selected' : ''}>N</option></select></label>
-      </div>
+        </div>
+      </details>
       <label>Title<input id="eTitle" value="${esc(item.Title)}"></label>
       <label>Description shown to students (supports \`code\`, **bold**, - lists, \`\`\` code blocks \`\`\`)<textarea id="eDesc" class="code" style="min-height:140px">${esc(item.Description)}</textarea></label>
       <div id="quizPart" class="${quiz ? '' : 'hidden'}">
@@ -196,7 +221,22 @@
       <pre id="eOut" class="err hidden"></pre></div>`;
     renderTests();
     $('eBack').onclick = () => renderItems();
-    $('eKind').onchange = () => { const q = QUIZ[$('eKind').value]; $('quizPart').classList.toggle('hidden', !q); $('progPart').classList.toggle('hidden', !!q); $('eSave').textContent = q ? 'Save' : 'Generate expected outputs & Save'; };
+    /* new items: ID and order are filled in automatically from the kind and week (you can still type your own ID) */
+    let keyTyped = !isNew, orderTyped = !isNew;
+    const autoFill = () => {
+      const k = $('eKind').value;
+      if (k === 'test' && !$('eWeek').value.trim()) $('eWeek').value = 'T1';
+      if (!keyTyped) $('eKey').value = suggestId(k, $('eWeek').value);
+      if (!orderTyped) $('eOrder').value = suggestOrder(k, $('eWeek').value);
+      if (isNew && QUIZ[k] && $('eMarks').value === '10') $('eMarks').value = '5';
+      if (isNew && !QUIZ[k] && $('eMarks').value === '5') $('eMarks').value = '10';
+      if (['assignment', 'test', 'slip'].includes(k)) $('eMore').open = true;
+    };
+    $('eKey').addEventListener('input', () => { keyTyped = $('eKey').value.trim() !== ''; });
+    $('eOrder').addEventListener('input', () => { orderTyped = true; });
+    $('eWeek').addEventListener('input', autoFill);
+    if (isNew) autoFill();
+    $('eKind').onchange = () => { autoFill(); const q = QUIZ[$('eKind').value]; $('quizPart').classList.toggle('hidden', !q); $('progPart').classList.toggle('hidden', !!q); $('eSave').textContent = q ? 'Save' : 'Generate expected outputs & Save'; };
     $('addTest').onclick = () => { collectTests(); const n = S.edit.tests.length + 1; S.edit.tests.push({ id: 't' + n + '_' + Math.random().toString(36).slice(2, 5), name: 'Test ' + n, type: 'func', visible: n === 1, points: 1, code: '', stdin: '' }); renderTests(); };
     $('eSave').onclick = saveItem;
     if ($('eTry')) $('eTry').onclick = tryRef;

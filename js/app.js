@@ -419,13 +419,53 @@
     $('workView').innerHTML = `<div class="wk-top"><button class="btn ghost small" id="backBtn">← Back</button><div class="wk-title"><span class="kind">${KIND_LABEL[it.kind]}</span> ${esc(it.title)}</div><div class="wk-right"><span id="timerBox" class="timer hidden"></span></div></div>
       <div class="quiz">${it.description ? `<div class="card desc">${Grader.md(it.description)}</div>` : ''}
       ${(it.questions || []).map((q, i) => `<div class="card q"><div class="qtext"><b>${i + 1}.</b> ${Grader.md(q.q)}</div>${q.code ? `<pre class="mdcode">${esc(q.code)}</pre>` : ''}
-        ${q.options.map((o, j) => `<label class="opt"><input type="radio" name="q${i}" value="${j}" ${String(answers[i]) === String(j) ? 'checked' : ''} ${done ? 'disabled' : ''}> ${esc(o)}</label>`).join('')}
-        ${done && res && res.detail ? `<div class="${res.detail[i] ? 'ok' : 'bad'} small">${res.detail[i] ? '✔ correct' : '✘ wrong'}</div>` : ''}</div>`).join('')}
-      ${done ? `<div class="card score">Submitted${(prog(it.id) || {}).total ? ': ' + prog(it.id).passed + ' / ' + prog(it.id).total + ' correct' : ''}</div>` : '<button class="btn primary" id="quizSubmit">Submit answers</button>'}</div>`;
+        ${q.type === 'order' ? orderHtml(q, i, answers[i], done) : q.options.map((o, j) => `<label class="opt"><input type="radio" name="q${i}" value="${j}" ${String(answers[i]) === String(j) ? 'checked' : ''} ${done ? 'disabled' : ''}> ${esc(o)}</label>`).join('')}
+        ${done && res && res.detail ? resultLine(res.detail[i]) : ''}</div>`).join('')}
+      ${done ? `<div class="card score">Submitted${(prog(it.id) || {}).total ? ': ' + prog(it.id).passed + ' / ' + prog(it.id).total + ' marks' : ''}</div>` : '<button class="btn primary" id="quizSubmit">Submit answers</button>'}</div>`;
     $('backBtn').onclick = back;
-    if (!done) $('quizSubmit').onclick = () => submitQuiz(it, false);
+    if (!done) { $('quizSubmit').onclick = () => submitQuiz(it, false); wireOrder(); }
   }
-  function quizAnswers(it) { const a = {}; (it.questions || []).forEach((q, i) => { const c = document.querySelector(`input[name="q${i}"]:checked`); if (c) a[i] = +c.value; }); return a; }
+  function resultLine(v) {
+    v = Number(v) || 0;
+    if (v >= 1) return '<div class="ok small">✔ correct</div>';
+    if (v > 0) return `<div class="warn small">◐ ${Math.round(v * 100)}% of the steps in the right place</div>`;
+    return '<div class="bad small">✘ wrong</div>';
+  }
+  /* "Arrange in order" question: boxes the student drags (or moves with ↑ ↓) into the right sequence */
+  function orderHtml(q, i, saved, done) {
+    let seq = Array.isArray(saved) && saved.length === q.options.length ? saved : q.options.map((_, k) => k);
+    return `<div class="order" data-q="${i}">${seq.map((k, pos) => `<div class="obox" draggable="${done ? 'false' : 'true'}" data-k="${k}">
+      <span class="onum">${pos + 1}</span><span class="otext">${esc(q.options[k])}</span>
+      ${done ? '' : '<span class="omove"><button type="button" class="btn small ghost oup" title="Move up">↑</button><button type="button" class="btn small ghost odown" title="Move down">↓</button></span>'}</div>`).join('')}</div>
+      ${done ? '' : '<div class="muted small">Drag the boxes (or use ↑ ↓) to put the steps in the correct order.</div>'}`;
+  }
+  function renumber(list) { list.querySelectorAll('.obox').forEach((b, k) => b.querySelector('.onum').textContent = k + 1); }
+  function wireOrder() {
+    let dragged = null;
+    document.querySelectorAll('.order').forEach(list => {
+      list.querySelectorAll('.obox').forEach(box => {
+        box.querySelector('.oup').onclick = () => { const p = box.previousElementSibling; if (p) list.insertBefore(box, p); renumber(list); };
+        box.querySelector('.odown').onclick = () => { const n = box.nextElementSibling; if (n) list.insertBefore(n, box); renumber(list); };
+        box.addEventListener('dragstart', e => { dragged = box; box.classList.add('dragging'); try { e.dataTransfer.setData('text/x-order', '1'); } catch (x) {} });
+        box.addEventListener('dragend', () => { if (dragged) dragged.classList.remove('dragging'); dragged = null; renumber(list); });
+        box.addEventListener('dragover', e => {
+          if (!dragged || dragged.parentNode !== list || dragged === box) return;
+          e.preventDefault();
+          const r = box.getBoundingClientRect();
+          list.insertBefore(dragged, e.clientY < r.top + r.height / 2 ? box : box.nextSibling);
+        });
+        box.addEventListener('drop', e => e.preventDefault());
+      });
+    });
+  }
+  function quizAnswers(it) {
+    const a = {};
+    (it.questions || []).forEach((q, i) => {
+      if (q.type === 'order') { const l = document.querySelector(`.order[data-q="${i}"]`); if (l) a[i] = [...l.querySelectorAll('.obox')].map(b => +b.dataset.k); return; }
+      const c = document.querySelector(`input[name="q${i}"]:checked`); if (c) a[i] = +c.value;
+    });
+    return a;
+  }
   async function submitQuiz(it, auto) {
     const a = quizAnswers(it);
     if (!auto) {
@@ -437,7 +477,7 @@
     state.home.progress[it.id] = { status: 'SUBMITTED', passed: r.correct, total: r.total, score: r.score, max: r.max, result: { detail: r.detail } };
     stopGuard(); clearInterval(state.timer); if ($('timerBox')) $('timerBox').classList.add('hidden');
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    toast(`Submitted: ${r.correct}/${r.total} correct.`, 'ok');
+    toast(`Submitted: ${r.correct} / ${r.total} marks.`, 'ok');
     openQuiz(it, { answers: a, readOnly: true, status: 'SUBMITTED' });
   }
 

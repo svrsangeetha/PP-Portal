@@ -77,6 +77,15 @@ var Core = (function () {
     for (i = 0; i < 8; i++) for (j = 3; j + 1; j--) { var b = (hash[i] >> (j * 8)) & 255; result += ((b < 16) ? 0 : '') + b.toString(16); }
     return result;
   }
+  /* Fixed shuffle for "arrange in order" questions: the same for everyone, never the correct order. */
+  function orderPerm(n, seed) {
+    var h = sha256(String(seed)), perm = [], i;
+    for (i = 0; i < n; i++) perm.push(i);
+    for (i = n - 1; i > 0; i--) { var r = parseInt(h.substr((i * 2) % 56, 8), 16) % (i + 1); var t = perm[i]; perm[i] = perm[r]; perm[r] = t; }
+    var same = perm.every(function (v, k) { return v === k; });
+    if (same && n > 1) perm.push(perm.shift());
+    return perm;           /* perm[displayPosition] = original index */
+  }
   function pwHash(userId, pw) { return 'h:' + sha256(String(userId).trim().toLowerCase() + ':' + pw); }
   function token() { var s = ''; for (var i = 0; i < 32; i++) s += 'abcdefghijklmnopqrstuvwxyz0123456789'.charAt(Math.floor(Math.random() * 36)); return s; }
 
@@ -140,7 +149,13 @@ var Core = (function () {
       extra: json(item.Extra, {})
     };
     if (QUIZ_KINDS[kind]) {
-      o.questions = (tests.questions || []).map(function (q) { return { q: q.q, options: q.options, code: q.code || '' }; });
+      o.questions = (tests.questions || []).map(function (q, qi) {
+        if (q.type === 'order') {
+          var perm = orderPerm(q.options.length, str(item.Key) + '|' + qi);
+          return { q: q.q, type: 'order', options: perm.map(function (k) { return q.options[k]; }), code: q.code || '' };
+        }
+        return { q: q.q, options: q.options, code: q.code || '' };
+      });
     } else {
       o.tests = (tests.tests || []).map(function (t) {
         var x = { id: t.id, name: t.name, type: t.type || 'func', code: t.code || '', stdin: t.stdin || '', visible: !!t.visible, points: num(t.points, 1) };
@@ -450,7 +465,18 @@ var Core = (function () {
     if (p && str(p.Status) === 'SUBMITTED') return err('Already submitted.');
     if (!req.auto) { var g = gate(db, settings, s, item, p, true); if (g) return err(g); }
     var qs = (json(item.Tests, {}).questions || []), ans = req.answers || {}, correct = 0, detail = [];
-    qs.forEach(function (q, i) { var a = ans[i]; var ok = a !== undefined && a !== null && num(a, -1) === num(q.ans, -2); if (ok) correct++; detail.push(ok ? 1 : 0); });
+    qs.forEach(function (q, i) {
+      var a = ans[i];
+      if (q.type === 'order') {
+        /* answer = the shown boxes in the student's order; marks = share of steps in the right place */
+        var perm = orderPerm(q.options.length, str(item.Key) + '|' + i), n = q.options.length, inPlace = 0;
+        if (Object.prototype.toString.call(a) === '[object Array]' && a.length === n) a.forEach(function (d, pos) { if (perm[num(d, -1)] === pos) inPlace++; });
+        var f = n ? round2(inPlace / n) : 0; correct += f; detail.push(f);
+        return;
+      }
+      var ok = a !== undefined && a !== null && num(a, -1) === num(q.ans, -2); if (ok) correct++; detail.push(ok ? 1 : 0);
+    });
+    correct = round2(correct);
     var mx = num(item.Marks, qs.length || 1), sc = qs.length ? round2(correct / qs.length * mx) : 0;
     var o = { Key: key, UserId: s.Key, ItemId: item.Key, Files: JSON.stringify(ans), Status: 'SUBMITTED', Passed: correct, Total: qs.length, Max: mx, Score: sc, SubmittedAt: nowIso(db), LastSaved: nowIso(db), Result: JSON.stringify({ detail: detail }) };
     if (!p) o.StartedAt = o.SubmittedAt;

@@ -108,7 +108,12 @@
 
   /* page-wide: block copying problem text / screenshots of text selection in strict pages */
   window.blockPageCopy = function (on) {
-    const h = e => { if (!on()) return; const t = e.target; if (t && t.classList && t.classList.contains('ed-text')) return; e.preventDefault(); };
+    const h = e => {
+      if (!on()) return; const t = e.target;
+      if (t && t.classList && t.classList.contains('ed-text')) return;
+      if ((e.type === 'dragstart' || e.type === 'drop') && t && t.closest && t.closest('.obox')) return;   /* arrange-in-order boxes */
+      e.preventDefault();
+    };
     ['copy', 'cut', 'paste', 'contextmenu', 'dragstart', 'drop'].forEach(ev => document.addEventListener(ev, h, true));
   };
 })();

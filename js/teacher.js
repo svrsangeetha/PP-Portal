@@ -94,6 +94,7 @@
       </tbody></table></div></div>`;
     html += `<div class="card"><div class="row" style="justify-content:space-between"><h3>Programs, quizzes, assignments, tests</h3>
       <div class="row"><select id="kindFilter"><option value="">All kinds</option>${KINDS.map(k => `<option value="${k}" ${S.kindFilter === k ? 'selected' : ''}>${KIND_LABEL[k]}</option>`).join('')}</select>
+      <button class="btn small ghost" id="uploadItems" title="Add many programs / quizzes from an Excel or CSV sheet">⬆ Upload sheet</button>
       <button class="btn small" id="addItem">+ Add item</button></div></div>
       <div class="tgrid"><table><thead><tr><th>ID</th><th>Kind</th><th>Week</th><th>Order</th><th class="l">Title</th><th>Tests / Qs</th><th>Marks</th><th>Open from</th><th>Open till</th><th>Group</th><th>Visible</th><th></th></tr></thead><tbody>
       ${items.filter(i => !S.kindFilter || kindOf(i) === S.kindFilter).map(i => { const t = json(i.Tests, {}); const n = QUIZ[kindOf(i)] ? (t.questions || []).length + ' Qs' : (t.tests || []).length + ' tests';
@@ -110,6 +111,7 @@
     });
     $('kindFilter').onchange = e => { S.kindFilter = e.target.value; renderItems(); };
     $('addItem').onclick = () => editItem(null);
+    $('uploadItems').onclick = () => uploadPage();
     $('tBody').querySelectorAll('[data-addto]').forEach(b => b.onclick = () => editItem(null, { Week: b.dataset.addto, Kind: 'lab' }));
     $('tBody').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editItem(S.data.items.find(i => i.Key === b.dataset.edit)));
     $('tBody').querySelectorAll('[data-qr]').forEach(b => b.onclick = () => showQR(b.dataset.qr));
@@ -131,7 +133,8 @@
      *b) correct option
      c) option                                         (blank line between questions; ``` code ``` allowed in the question) */
   function quizToText(qs) {
-    return (qs || []).map((q, i) => `${i + 1}. ${q.q}${q.code ? '\n```\n' + q.code + '\n```' : ''}\n` + q.options.map((o, j) => `${j === q.ans ? '*' : ''}${'abcdefgh'[j]}) ${o}`).join('\n')).join('\n\n');
+    return (qs || []).map((q, i) => `${i + 1}. ${q.q}${q.code ? '\n```\n' + q.code + '\n```' : ''}\n` +
+      (q.type === 'order' ? '#order\n' + q.options.join('\n') : q.options.map((o, j) => `${j === q.ans ? '*' : ''}${'abcdefgh'[j]}) ${o}`).join('\n'))).join('\n\n');
   }
   function textToQuiz(text) {
     const blocks = String(text || '').replace(/\r/g, '').split(/\n\s*\n(?=\s*\d+[.)]\s)/);
@@ -140,6 +143,13 @@
       b = b.trim(); if (!b) return;
       let code = ''; b = b.replace(/```[a-z]*\n([\s\S]*?)```/i, (m, c) => { code = c.replace(/\n$/, ''); return ''; });
       const lines = b.split('\n').map(l => l.trimEnd()).filter(l => l.trim());
+      const oi = lines.findIndex(l => /^\s*#order\s*$/i.test(l));
+      if (oi >= 0) {     /* "arrange in order": the steps are written in the CORRECT order, one per line */
+        const q = lines.slice(0, oi).map(l => l.replace(/^\s*\d+[.)]\s*/, '')).join('\n');
+        const steps = lines.slice(oi + 1).map(l => l.replace(/^\s*[-•]\s+/, '').trim()).filter(Boolean);
+        if (q && steps.length >= 2) out.push({ q, type: 'order', options: steps, ans: 0, code });
+        return;
+      }
       const qLines = [], opts = []; let ans = -1;
       lines.forEach(l => {
         const m = /^\s*(\*?)\s*([a-h])[).]\s+(.*)$/i.exec(l);
@@ -201,7 +211,8 @@
       <label>Title<input id="eTitle" value="${esc(item.Title)}"></label>
       <label>Description shown to students (supports \`code\`, **bold**, - lists, \`\`\` code blocks \`\`\`)<textarea id="eDesc" class="code" style="min-height:140px">${esc(item.Description)}</textarea></label>
       <div id="quizPart" class="${quiz ? '' : 'hidden'}">
-        <label>Questions — format: <code>1. question</code>, then options <code>a) …</code>; put <b>*</b> before the correct option. Blank line between questions.
+        <label>Questions — format: <code>1. question</code>, then options <code>a) …</code>; put <b>*</b> before the correct option. Blank line between questions.<br>
+        <b>Arrange-in-order question:</b> write the question, then a line <code>#order</code>, then the steps <b>in the correct order</b>, one per line (do not number them). Students see them shuffled and drag them into order.
         <textarea id="eQuiz" class="code" style="min-height:260px">${esc(quizToText(tests.questions))}</textarea></label>
       </div>
       <div id="progPart" class="${quiz ? 'hidden' : ''}">
@@ -316,6 +327,173 @@
     }
     const r = await api('tSaveItem', { item: o });
     if (r.ok) { toast('Saved ' + o.Key, 'ok'); await reload(); S.tab = 'items'; const it = S.data.items.find(i => i.Key === o.Key); if (it) editItem(it); }
+  }
+
+
+  /* ============================================================ UPLOAD MANY ITEMS FROM A SHEET
+     One row per program (or quiz). Columns (any order, extra columns ignored):
+       Week | Kind | Item ID | Title | Description | Starter | Reference | Marks | CO | Must use | Must not use |
+       Sample tests | Questions | Test 1 Input | Test 1 Code | Test 1 Expected | Test 2 Input | ... (up to Test 20)
+     Blank Item ID / Kind / Marks are filled in automatically. A test with Code is a "func" test, otherwise "io". */
+  const TEMPLATE_HEAD = ['Week', 'Kind', 'Item ID', 'Title', 'Description', 'Starter', 'Reference', 'Marks', 'CO', 'Must use', 'Must not use', 'Sample tests', 'Questions',
+    'Test 1 Input', 'Test 1 Code', 'Test 1 Expected', 'Test 2 Input', 'Test 2 Code', 'Test 2 Expected', 'Test 3 Input', 'Test 3 Code', 'Test 3 Expected'];
+  function normKey(h) { return String(h || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  function parseCSV(text) {
+    const rows = []; let row = [], cell = '', q = false;
+    text = String(text || '').replace(/^\ufeff/, '');
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; continue; }
+      if (c === '"') q = true;
+      else if (c === ',') { row.push(cell); cell = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+      else cell += c;
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    return rows;
+  }
+  function loadXlsxLib() {
+    if (window.XLSX) return Promise.resolve();
+    return new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'js/xlsx.full.min.js'; sc.onload = res; sc.onerror = () => rej(new Error('Could not load js/xlsx.full.min.js — upload it to the js folder, or save the sheet as CSV.')); document.head.appendChild(sc); });
+  }
+  async function readSheetFile(file) {
+    if (/\.csv$/i.test(file.name)) return parseCSV(await file.text());
+    await loadXlsxLib();
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    return XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
+  }
+  function rowsToItems(rows) {
+    const head = (rows[0] || []).map(normKey);
+    const col = (...names) => { for (const n of names) { const i = head.indexOf(n); if (i >= 0) return i; } return -1; };
+    const C_ = { week: col('week'), kind: col('kind', 'type'), id: col('itemid', 'id'), title: col('title', 'question', 'program'), desc: col('description', 'desc'),
+      starter: col('starter', 'startercode'), ref: col('reference', 'referencesolution', 'solution'), marks: col('marks'), co: col('co'),
+      req: col('mustuse'), forbid: col('mustnotuse'), samples: col('sampletests', 'samples'), qs: col('questions', 'quiz'),
+      from: col('openfrom'), till: col('opentill'), dur: col('duration', 'durationminutes'), group: col('group'), order: col('order') };
+    const tests = {};
+    head.forEach((h, i) => { const m = /^test(\d+)(input|stdin|code|expected|expect)$/.exec(h); if (m) { const n = +m[1]; tests[n] = tests[n] || {}; tests[n][m[2] === 'stdin' ? 'input' : m[2] === 'expect' ? 'expected' : m[2]] = i; } });
+    const get = (r, i) => i >= 0 ? String(r[i] === undefined || r[i] === null ? '' : r[i]).replace(/\r/g, '') : '';
+    const out = [];
+    rows.slice(1).forEach((r, idx) => {
+      const it = { row: idx + 2, week: get(r, C_.week).trim(), kind: (get(r, C_.kind).trim().toLowerCase() || 'lab'), id: get(r, C_.id).trim(), title: get(r, C_.title).trim(),
+        desc: get(r, C_.desc), starter: get(r, C_.starter), ref: get(r, C_.ref), marks: get(r, C_.marks).trim(), co: get(r, C_.co).trim(),
+        req: get(r, C_.req), forbid: get(r, C_.forbid), samples: get(r, C_.samples).trim(), qs: get(r, C_.qs), from: get(r, C_.from).trim(), till: get(r, C_.till).trim(),
+        dur: get(r, C_.dur).trim(), group: get(r, C_.group).trim(), order: get(r, C_.order).trim(), tests: [] };
+      if (!it.title && !it.ref && !it.qs) return;
+      const kmap = { program: 'lab', 'lab program': 'lab', 'pre-lab': 'prelab', 'pre lab': 'prelab', 'pre-lab quiz': 'prelab', 'viva quiz': 'viva', 'practical test': 'test', 'slip test': 'slip' };
+      it.kind = kmap[it.kind] || it.kind;
+      if (!KINDS.includes(it.kind)) it.error = 'Unknown kind "' + it.kind + '"';
+      Object.keys(tests).map(Number).sort((a, b) => a - b).forEach(n => {
+        const t = tests[n], input = get(r, t.input === undefined ? -1 : t.input), code = get(r, t.code === undefined ? -1 : t.code), exp = get(r, t.expected === undefined ? -1 : t.expected);
+        if (!input.trim() && !code.trim() && !exp.trim()) return;
+        it.tests.push({ n, input: input && !input.endsWith('\n') ? input + '\n' : input, code, expected: exp });
+      });
+      out.push(it);
+    });
+    return out;
+  }
+  function planIds(items) {
+    const used = new Set(S.data.items.map(i => String(i.Key).toUpperCase()));
+    const orderNext = {};
+    items.forEach(it => {
+      if (it.error) return;
+      it.exists = !!it.id && used.has(it.id.toUpperCase()) && S.data.items.some(x => String(x.Key).toUpperCase() === it.id.toUpperCase());
+      if (!it.id) {
+        const saved = S.data.items; S.data.items = saved.concat([...used].map(k => ({ Key: k })));
+        it.id = suggestId(it.kind, it.week); S.data.items = saved;
+        if (!it.id) it.error = 'Give a Week (or an Item ID)';
+      }
+      if (it.id) used.add(it.id.toUpperCase());
+      if (!it.order) {
+        const k = it.kind + '|' + it.week;
+        if (orderNext[k] === undefined) orderNext[k] = +suggestOrder(it.kind, it.week);
+        else if (it.kind !== 'prelab' && it.kind !== 'viva') orderNext[k]++;
+        it.order = String(orderNext[k]);
+      }
+      if (!QUIZ[it.kind] && !it.tests.length && !it.error) it.error = 'No test cases (fill Test 1 Input / Code / Expected)';
+      if (QUIZ[it.kind] && !it.error) { const qs = textToQuiz(it.qs); if (!qs.length) it.error = 'No questions found in the Questions column'; else if (qs.some(q => q.type !== 'order' && q.ans < 0)) it.error = 'Mark the correct option of every question with *'; }
+    });
+  }
+  function downloadTemplate() {
+    const ex = [
+      ['1', 'lab', '', 'Square of a number', 'Read an integer n and print its square.', '# read n and print n * n', 'n = int(input("n: "))\nprint("Square =", n * n)', '10', 'CO1', '', '', '1', '', '7', '', '', '12', '', '', '-3', '', ''],
+      ['1', 'lab', '', 'Greeting function', 'Write a function greet(name) that returns "Hello, <name>!"', 'def greet(name):\n    pass', 'def greet(name):\n    return f"Hello, {name}!"', '10', 'CO1', '', '', '1', '', '', 'print(greet("Ravi"))', '', '', 'print(greet("Asha"))', '', '', '', ''],
+      ['1', 'prelab', '', 'Pre-lab quiz — week 1', 'Answer before the lab.', '', '', '5', '', '', '', '', '1. Which function prints output?\na) echo()\n*b) print()\nc) printf()\n\n2. Arrange the steps to run a program in IDLE.\n#order\nOpen IDLE\nFile -> New File\nType the program\nSave it\nPress F5', '', '', '', '', '', '', '', '', '']
+    ];
+    const csv = [TEMPLATE_HEAD].concat(ex).map(r => r.map(v => /[",\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : v).join(',')).join('\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })); a.download = 'programs-template.csv'; a.click();
+  }
+  function uploadPage() {
+    $('tBody').innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h3>Upload programs / quizzes from a sheet</h3><div class="row"><span class="muted small" id="rt"></span><button class="btn ghost small" id="uBack">← Back to list</button></div></div>
+      <p class="small">One row per program or quiz. Excel (.xlsx) or CSV. Columns: <code>Week</code>, <code>Kind</code> (lab / prelab / viva / assignment / test / slip; empty = lab), <code>Item ID</code> (empty = automatic), <code>Title</code>, <code>Description</code>,
+      <code>Starter</code>, <code>Reference</code> (your solution), <code>Marks</code>, <code>CO</code>, <code>Must use</code>, <code>Must not use</code>, <code>Sample tests</code> (how many of the first tests students can see; default 1),
+      <code>Questions</code> (quizzes only, same format as the quiz editor), and for each test <code>Test 1 Input</code>, <code>Test 1 Code</code>, <code>Test 1 Expected</code>, <code>Test 2 Input</code> … (up to Test 20).
+      A test with <b>Code</b> is a func test; otherwise it is an io test. A row with an existing Item ID replaces that item.</p>
+      <div class="row"><input type="file" id="uFile" accept=".xlsx,.xls,.csv"><button class="btn small ghost" id="uTpl">Download template (CSV)</button></div>
+      <div id="uPreview"></div></div>`;
+    $('uBack').onclick = () => renderItems();
+    $('uTpl').onclick = downloadTemplate;
+    $('uFile').onchange = async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      $('uPreview').innerHTML = '<div class="muted">Reading the sheet…</div>';
+      let items;
+      try { items = rowsToItems(await readSheetFile(f)); } catch (err) { $('uPreview').innerHTML = `<div class="bad">${esc(err.message)}</div>`; return; }
+      if (!items.length) { $('uPreview').innerHTML = '<div class="bad">No rows found. Check that row 1 has the column names (Week, Title, Reference, Test 1 Input …).</div>'; return; }
+      planIds(items);
+      const ok = items.filter(i => !i.error).length;
+      $('uPreview').innerHTML = `<div class="tgrid" style="margin-top:10px"><table><thead><tr><th>Row</th><th>Week</th><th>Kind</th><th>Item ID</th><th class="l">Title</th><th>Tests / Qs</th><th class="l">Status</th></tr></thead><tbody>
+        ${items.map((it, k) => `<tr><td>${it.row}</td><td>${esc(it.week)}</td><td>${esc(it.kind)}</td><td>${esc(it.id || '')}${it.exists ? ' <span class="warn small">(replaces)</span>' : ''}</td><td class="l">${esc(it.title)}</td>
+          <td>${QUIZ[it.kind] ? textToQuiz(it.qs).length + ' Qs' : it.tests.length + ' tests'}</td><td class="l" id="ust${k}">${it.error ? `<span class="bad">✘ ${esc(it.error)}</span>` : '<span class="muted">ready</span>'}</td></tr>`).join('')}
+        </tbody></table></div>
+        <div class="row" style="margin-top:10px"><button class="btn primary" id="uGo" ${ok ? '' : 'disabled'}>Generate expected outputs &amp; Save ${ok} item(s)</button><span class="muted small">Rows with ✘ are skipped.</span></div>`;
+      $('uGo').onclick = () => saveUploaded(items);
+    };
+  }
+  async function saveUploaded(items) {
+    $('uGo').disabled = true;
+    let done = 0, failed = 0;
+    for (let k = 0; k < items.length; k++) {
+      const it = items[k], cell = $('ust' + k);
+      if (it.error) continue;
+      cell.innerHTML = '<span class="muted">working…</span>';
+      try {
+        const o = { Key: it.id, Kind: it.kind, Week: it.week, Order: it.order, Title: it.title, Description: it.desc, CO: it.co, OpenFrom: it.from, OpenTill: it.till, Duration: it.dur, Group: it.group, Visible: 'Y' };
+        if (QUIZ[it.kind]) {
+          const qs = textToQuiz(it.qs);
+          o.Tests = JSON.stringify({ questions: qs }); o.Reference = ''; o.Starter = ''; o.Marks = it.marks || '5';
+        } else {
+          const nVis = it.samples === '' ? 1 : Math.max(0, parseInt(it.samples, 10) || 0);
+          const raw = it.tests.map((t, j) => ({ id: 't' + (j + 1), name: 'Test ' + (j + 1), type: t.code.trim() ? 'func' : 'io', code: t.code, stdin: t.input, expectText: t.code.trim() ? '' : t.expected, visible: j < nVis, points: 1 }));
+          const refFiles = parseFiles(it.ref);
+          if (!it.ref.trim() && raw.some(t => t.type === 'func' || !t.expectText.trim())) throw new Error('Reference solution needed (or type the Expected answer for every io test).');
+          const rn = await runner();
+          const res = await Grader.makeExpected({ id: it.id, tests: raw }, refFiles, rn);
+          if (res.error) throw new Error(res.error);
+          if (res.tests.some(t => t.type === 'io' && !(t.expectTokens || []).length)) throw new Error('An io test has no expected answer (the reference printed no numbers — type the Expected words).');
+          const outputs = {}, expectText = {};
+          const tests = res.tests.map(t => {
+            outputs[t.id] = t.refOutput; if (t.type === 'io' && t.expectText) expectText[t.id] = t.expectText;
+            const x = { id: t.id, name: t.name, type: t.type, code: t.code || '', stdin: t.stdin || '', visible: !!t.visible, points: 1 };
+            if (x.type === 'io') { x.tokens = t.tokens; if (x.visible) x.expect = t.expect; } else { x.hash = t.hash; if (x.visible) x.expect = t.expect; }
+            return x;
+          });
+          const rules = {}; const rq = it.req.split(',').map(x => x.trim()).filter(Boolean), fb = it.forbid.split(',').map(x => x.trim()).filter(Boolean);
+          if (rq.length) rules.require = rq; if (fb.length) rules.forbid = fb;
+          const starter = parseFiles(it.starter), others = {};
+          Object.keys(starter).forEach(f => { if (f !== MAIN) others[f] = starter[f]; });
+          o.Starter = starter[MAIN] || ''; o.Extra = JSON.stringify(Object.keys(others).length ? { files: others } : {});
+          o.Tests = JSON.stringify({ tests, rules });
+          o.Reference = JSON.stringify({ solution: Object.keys(refFiles).length === 1 ? refFiles[MAIN] : refFiles, outputs, expectText });
+          o.Marks = it.marks || '10';
+        }
+        const r = await API.call({ action: 'tSaveItem', key: S.key, item: o });
+        if (!r.ok) throw new Error(r.error || 'not saved');
+        done++; cell.innerHTML = '<span class="ok">✔ saved</span>';
+      } catch (err) { failed++; cell.innerHTML = `<span class="bad">✘ ${esc(String(err.message || err).slice(0, 300))}</span>`; }
+    }
+    toast(`${done} item(s) saved${failed ? ', ' + failed + ' failed' : ''}`, failed ? 'bad' : 'ok');
+    const r = await api('tData'); if (r.ok) S.data = r;
+    $('uGo').textContent = 'Done'; 
   }
 
   /* ============================================================ SUBMISSIONS */

@@ -121,3 +121,11 @@ label.row select, label.row input:not([type=checkbox]) { display: inline-block; 
 label.row input[type=checkbox] { display: inline-block; width: auto; margin: 0 6px 0 0; }
 .opt input[type=radio] { display: inline-block; width: auto; margin: 0 8px 0 0; vertical-align: middle; }
 .q .qtext { display: flex; gap: 6px; align-items: flex-start; } .q .qtext > b { flex: none; }
+/* arrange-in-order questions */
+.order { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.obox { display: flex; align-items: center; gap: 10px; background: #f6f8fd; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; cursor: grab; user-select: none; }
+.obox.dragging { opacity: .5; border-style: dashed; }
+.obox .onum { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--brand); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; }
+.obox .otext { flex: 1; }
+.obox .omove { display: flex; gap: 4px; }
+.obox .omove .btn { padding: 1px 8px; }

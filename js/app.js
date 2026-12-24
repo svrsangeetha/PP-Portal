@@ -135,7 +135,9 @@
       const its = items.filter(i => i.week === w.id && (i.kind === 'lab' || i.kind === 'prelab' || i.kind === 'viva'));
       const pre = its.filter(i => i.kind === 'prelab'), labs = its.filter(i => i.kind === 'lab'), viva = its.filter(i => i.kind === 'viva');
       const preDone = !pre.length || pre.every(i => (prog(i.id) || {}).status === 'SUBMITTED');
-      const labsDone = labs.length && labs.every(i => (prog(i.id) || {}).status === 'SUBMITTED');
+      const submittedN = labs.filter(i => (prog(i.id) || {}).status === 'SUBMITTED').length;
+      const vivaNeed = Math.min(state.home.vivaAfter || labs.length, labs.length);
+      const labsDone = labs.length && submittedN >= vivaNeed;
       const over = w.deadlineMs && now > w.deadlineMs;
       const row = (it, locked, why) => `<div class="itemrow">
           <div><span class="kind">${KIND_LABEL[it.kind]}</span> <b>${esc(it.title)}</b>${it.co ? ` <span class="muted small">${esc(it.co)}</span>` : ''}</div>
@@ -143,7 +145,7 @@
       let body = '';
       pre.forEach(i => body += row(i, false));
       labs.forEach(i => body += row(i, w.prelabRequired && !preDone, 'Do the pre-lab quiz first'));
-      viva.forEach(i => body += row(i, !labsDone && !over, 'Opens after all programs are submitted'));
+      viva.forEach(i => body += row(i, !labsDone && !over, `Opens after you submit ${vivaNeed} program${vivaNeed === 1 ? '' : 's'} (${submittedN} done)`));
       if (!body) body = '<div class="muted">Programs for this week will appear here.</div>';
       const doneN = labs.filter(i => (prog(i.id) || {}).status === 'SUBMITTED').length;
       return `<div class="card week"><div class="weekhead"><h3>${esc(w.title || 'Week ' + w.id)}</h3>
@@ -195,6 +197,7 @@
     if (!win) { toast('Allow pop-ups for this site to print the record.', 'bad'); return; }
     win.document.write('<p style="font-family:serif">Preparing your lab record… (running your programs on the test cases)</p>');
     btn.disabled = true; const old = btn.textContent; btn.textContent = 'Preparing…';
+    try { const fresh = await api('home'); if (fresh.ok) { state.home.ca = fresh.ca; state.home.progress = fresh.progress; } } catch (e) {}
     const parts = [];
     try {
       if (runnerState !== 'ready') { await runner.init(); runnerState = 'ready'; }
@@ -241,6 +244,7 @@
       });
       body += '</ol></div>';
     });
+    body += cieTable(w);
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Lab record - Experiment ${esc(w.id)} - ${esc(roll)}</title><style>
       @page { size: A4; margin: 18mm 16mm 20mm 16mm; }
       body { font-family: "Times New Roman", Times, serif; font-size: 12pt; color: #000; background: #fff; margin: 0; }
@@ -258,6 +262,8 @@
       .desc code, .desc pre, .desc .mdcode { font-family: "Courier New", monospace; font-size: 10.5pt; background: none; border: none; color: #000; padding: 0; }
       pre { font-family: "Courier New", monospace; font-size: 10.5pt; white-space: pre-wrap; word-break: break-word; margin: 2pt 0 6pt; color: #000; background: none; }
       .fn { font-style: italic; margin: 6pt 0 0; }
+      table.cie { border-collapse: collapse; margin-top: 6pt; page-break-inside: avoid; } table.cie td, table.cie th { border: 1px solid #000; padding: 4pt 8pt; text-align: left; }
+      table.cie td.n, table.cie th.n { text-align: center; width: 70pt; } .cieh { margin-top: 18pt; page-break-after: avoid; }
       ol.tc { margin: 0; padding-left: 18pt; } ol.tc li { margin-bottom: 8pt; page-break-inside: avoid; }
       .prog { page-break-inside: auto; }
       .prog + .prog { margin-top: 14pt; }
@@ -268,6 +274,23 @@
       <table class="page"><thead><tr><td><div class="sp-top"></div></td></tr></thead><tfoot><tr><td><div class="sp-bot"></div></td></tr></tfoot>
       <tbody><tr><td>${body}</td></tr></tbody></table>
     </body></html>`;
+  }
+  /* the week's CIE marks, exactly as in "My CIE Marks" (record marks are entered by the teacher later) */
+  function cieTable(w) {
+    const sc = state.home.scheme || {}, ca = state.home.ca || {}, x = (ca.weeks || {})[w.id];
+    const v = (val, entered) => (x && entered !== false && val !== undefined && val !== null) ? String(val) : '';
+    const rows = [
+      ['Pre-experiment preparation work', sc.pre, x ? v(x.pre) : ''],
+      ['Experimentation during lab (problem solving, methodology of conduction)', sc.exp, x ? v(x.exp) : ''],
+      ['Post-experiment analysis (viva, inference)', sc.viva, x ? v(x.viva) : ''],
+      ['Record', sc.record, x && x.recordEntered ? v(x.record) : ''],
+      ['Conduct (plagiarism, regularity and punctuality)', sc.conduct, '']
+    ];
+    const max = rows.reduce((a, r) => a + (Number(r[1]) || 0), 0);
+    return `<p class="h cieh">CIE marks for this experiment</p><table class="cie"><thead><tr><th>Component</th><th class="n">Max. marks</th><th class="n">Marks</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td>${esc(r[0])}</td><td class="n">${esc(r[1])}</td><td class="n">${esc(r[2])}</td></tr>`).join('')}
+      <tr><th>Total</th><th class="n">${max}</th><th class="n"></th></tr></tbody></table>
+      <p style="font-size:10.5pt">Record, Conduct and Total are filled in by the faculty.</p>`;
   }
   function fmtDate(v) {
     const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(v)); if (m) return `${m[3].padStart(2, '0')}-${m[2].padStart(2, '0')}-${m[1]}`;

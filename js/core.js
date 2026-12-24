@@ -29,7 +29,8 @@ var Core = (function () {
     MODE_test: ['{"allowSwitch":false,"fullscreen":true,"deviceLock":true,"violationLimit":3,"blockPaste":true}', 'Practical test (T1/T2) rules'],
     MODE_slip: ['{"allowSwitch":false,"fullscreen":true,"deviceLock":true,"violationLimit":3,"blockPaste":true}', 'Slip test (MCQ) rules'],
     DEVICE_HOURS: ['3', 'A computer used by one student for an assignment/test is blocked for others for this many hours'],
-    LATE_PUNCTUALITY: ['1', 'Punctuality marks (out of 2) for programs submitted after the deadline']
+    LATE_PUNCTUALITY: ['1', 'Punctuality marks (out of 2) for programs submitted after the deadline'],
+    VIVA_AFTER: ['5', 'The viva (post-experiment) quiz opens after the student submits this many programs of the week (all of them if the week has fewer)']
   };
 
   /* --------------------------------------------------------------- helpers */
@@ -323,8 +324,9 @@ var Core = (function () {
       }
       if (kind === 'viva') {
         var labs = db.all('Items').filter(function (i) { return kindOf(i) === 'lab' && str(i.Week) === str(item.Week) && (isBlank(i.Visible) || yes(i.Visible)); });
-        var all = labs.every(function (i) { var p = db.get('Progress', progKey(student.Key, i.Key)); return p && str(p.Status) === 'SUBMITTED'; });
-        if (!all && !(dl && now > dl)) return 'The viva opens after you submit all programs of this week.';
+        var need = Math.min(Math.max(1, num(settings.VIVA_AFTER, 5)), labs.length);
+        var subm = labs.filter(function (i) { var p = db.get('Progress', progKey(student.Key, i.Key)); return p && str(p.Status) === 'SUBMITTED'; }).length;
+        if (subm < need && !(dl && now > dl)) return 'The viva opens after you submit ' + need + ' program' + (need === 1 ? '' : 's') + ' of this week.';
       }
     }
     return null;
@@ -373,7 +375,7 @@ var Core = (function () {
     var modes = {}; ['lab', 'assignment', 'test', 'slip'].forEach(function (k) { modes[k] = modeRules(settings, k); });
     var ca = computeCA(db, s).students[0];
     return {
-      ok: true, now: new Date(db.now()).toISOString(), title: settings.COURSE_TITLE, scheme: scheme(settings), modes: modes,
+      ok: true, now: new Date(db.now()).toISOString(), title: settings.COURSE_TITLE, scheme: scheme(settings), modes: modes, vivaAfter: Math.max(1, num(settings.VIVA_AFTER, 5)),
       student: { userId: str(s.Key), name: str(s.Name), roll: str(s.Roll) },
       weeks: weeks.map(function (w) { return { id: str(w.Key), title: str(w.Title), experiment: str(w.Experiment), co: str(w.CO), labDate: str(w.LabDate), deadline: str(w.Deadline), deadlineMs: parseTime(w.Deadline, settings), prelabRequired: yes(w.PrelabRequired, false), allowLate: yes(w.AllowLate, true) }; })
         .sort(function (a, b) { return num(a.id) - num(b.id) || a.id.localeCompare(b.id); }),

@@ -125,6 +125,7 @@
     else html += renderKindList(state.tab);
     $('homeBody').innerHTML = html;
     $('homeBody').querySelectorAll('[data-open]').forEach(b => b.onclick = () => { const it = items.find(i => i.id === b.dataset.open); if (it) openItem(it); });
+    $('homeBody').querySelectorAll('[data-print]').forEach(b => b.onclick = () => printRecord(b.dataset.print, b));
   }
   function renderLabs() {
     const r = state.home, items = r.items || [];
@@ -144,8 +145,11 @@
       labs.forEach(i => body += row(i, w.prelabRequired && !preDone, 'Do the pre-lab quiz first'));
       viva.forEach(i => body += row(i, !labsDone && !over, 'Opens after all programs are submitted'));
       if (!body) body = '<div class="muted">Programs for this week will appear here.</div>';
+      const doneN = labs.filter(i => (prog(i.id) || {}).status === 'SUBMITTED').length;
       return `<div class="card week"><div class="weekhead"><h3>${esc(w.title || 'Week ' + w.id)}</h3>
-        <div class="muted small">${w.deadline ? (over ? '<span class="bad">Deadline over: ' : 'Submit by: ') + esc(fmtTime(w.deadlineMs)) + (over ? '</span>' : '') : ''}</div></div>${body}</div>`;
+        <div class="row">${labs.length ? `<span class="chip ${doneN === labs.length ? 'ok' : doneN ? 'warn' : ''}">Programs done: ${doneN} / ${labs.length}</span>
+          <button class="btn small ghost" data-print="${esc(w.id)}" ${doneN ? '' : 'disabled title="Submit at least one program first"'}>🖨 Print record</button>` : ''}
+        <span class="muted small">${w.deadline ? (over ? '<span class="bad">Deadline over: ' : 'Submit by: ') + esc(fmtTime(w.deadlineMs)) + (over ? '</span>' : '') : ''}</span></div></div>${body}</div>`;
     }).join('');
   }
   function renderKindList(kind) {
@@ -171,6 +175,103 @@
       <div class="marksum"><div>Average of all weeks: <b>${ca.weeklyAvg} / ${ca.weeklyMax}</b></div><div>Test-1: <b>${ca.t1}</b> · Test-2: <b>${ca.t2}</b> → average <b>${ca.tAvg} / ${ca.testMax}</b></div>
       <div class="big">CIE (so far): <b>${ca.cie} / ${ca.cieMax}</b></div></div>
       <p class="muted small">Record marks are entered by your teacher. Conduct includes punctuality (submitting before the deadline), regularity and typing your own code.</p></div>`;
+  }
+
+
+  /* ------------------------------------------------------------ lab record (print / save as PDF)
+     Format: institute header, "Laboratory Record of …  Date:", EXPERIMENT - n, the experiment statement from the
+     syllabus (with CO), then for every submitted program: title, description, the student's code and the test cases
+     (input, the student's output, passed / failed). Footer: Roll No. and Page No. (written by the student). */
+  function plainDescription(text) {
+    return String(text || '').replace(/\n*\*\*How it is evaluated:\*\*[\s\S]*$/, '').trim();
+  }
+  async function printRecord(weekId, btn) {
+    const w = weekById(weekId); if (!w) return;
+    const labs = (state.home.items || []).filter(i => i.week === w.id && i.kind === 'lab');
+    const done = labs.filter(i => (prog(i.id) || {}).status === 'SUBMITTED');
+    if (!done.length) { toast('Submit at least one program of this week first.', 'bad'); return; }
+    if (done.length < labs.length && !confirm(`You have submitted ${done.length} of ${labs.length} programs of this week.\nPrint the record of the submitted programs only?`)) return;
+    const win = window.open('', '_blank');
+    if (!win) { toast('Allow pop-ups for this site to print the record.', 'bad'); return; }
+    win.document.write('<p style="font-family:serif">Preparing your lab record… (running your programs on the test cases)</p>');
+    btn.disabled = true; const old = btn.textContent; btn.textContent = 'Preparing…';
+    const parts = [];
+    try {
+      if (runnerState !== 'ready') { await runner.init(); runnerState = 'ready'; }
+      for (const it of done) {
+        const r = await api('start', { itemId: it.id, deviceId: Device.id(), finger: await Device.fingerprint() });
+        if (!r.ok) { parts.push({ it, error: r.error }); continue; }
+        const files = r.files && Object.keys(r.files).length ? r.files : defaultFiles(it);
+        const res = await Grader.runTests(it, files, runner, { plain: true });
+        /* for input/output tests, show the run the way it looks on the screen: prompts with the typed input */
+        const trans = {};
+        if (!res.compileErrors) for (const t of (it.tests || []).filter(x => x.type === 'io')) {
+          const lines = String(t.stdin || '').replace(/\r/g, '').split('\n'); if (lines.length && lines[lines.length - 1] === '') lines.pop();
+          const rr = await runner.runInteractive(files, lines.map(l => l + '\n'));
+          if (rr && rr.log) trans[t.id] = rr.log.map(x => x.out !== undefined ? x.out : x.err !== undefined ? x.err : x.in).join('') + (rr.status === 'need' ? '\n(the program is waiting for more input)' : '');
+        }
+        parts.push({ it, files, res, trans });
+      }
+    } catch (e) { win.document.body.innerHTML = '<p>Could not prepare the record: ' + esc(e.message) + '</p>'; btn.disabled = false; btn.textContent = old; return; }
+    btn.disabled = false; btn.textContent = old;
+    win.document.open(); win.document.write(recordHtml(w, parts)); win.document.close();
+    setTimeout(() => { try { win.focus(); win.print(); } catch (e) {} }, 400);
+  }
+  function recordHtml(w, parts) {
+    const inst = C.INSTITUTE || 'CHAITANYA BHARATHI INSTITUTE OF TECHNOLOGY (A)';
+    const title = C.RECORD_TITLE || ('Laboratory Record of ' + String(C.PORTAL_TITLE || '').toUpperCase());
+    const roll = (state.student && (state.student.roll || state.student.userId)) || '';
+    const labDate = w.labDate ? fmtDate(w.labDate) : '';
+    const exp = w.experiment || w.title || '';
+    const co = w.co ? ` (${w.co})` : '';
+    let body = `<div class="exp">EXPERIMENT - ${esc(w.id)}</div><p class="stmt">${esc(exp)}${esc(co)}</p>`;
+    parts.forEach((p, k) => {
+      body += `<div class="prog"><p class="h">Program ${k + 1}: ${esc(p.it.title)}</p>`;
+      if (p.error) { body += `<p>${esc(p.error)}</p></div>`; return; }
+      body += `<p class="h">Description:</p><div class="desc">${Grader.md(plainDescription(p.it.description))}</div>`;
+      const names = Object.keys(p.files).sort((a, b) => a === mainFile(p.files) ? -1 : b === mainFile(p.files) ? 1 : a.localeCompare(b));
+      body += '<p class="h">Code:</p>' + names.map(n => `${names.length > 1 ? `<p class="fn">${esc(n)}</p>` : ''}<pre>${esc(p.files[n])}</pre>`).join('');
+      body += '<p class="h">Test Cases:</p><ol class="tc">';
+      (p.it.tests || []).forEach((t, j) => {
+        const d = (p.res.details || []).find(x => x.id === t.id) || {};
+        const inp = t.type === 'io' ? (t.stdin || '').trim() : [t.code ? 'Test code: ' + t.code.replace(/^\s{4,8}/gm, '').trim() : '', t.stdin ? 'Input: ' + t.stdin.trim() : ''].filter(Boolean).join('\n');
+        const out = p.res.compileErrors ? p.res.compileErrors.join('\n') : (p.trans && p.trans[t.id] !== undefined ? p.trans[t.id] : (d.message ? (d.output || '') + '\n' + d.message : (d.output !== undefined ? d.output : (d.status === 'timeout' ? 'Time limit exceeded' : ''))));
+        body += `<li><div><b>Input:</b></div><pre>${esc(inp || '(no input)')}</pre><div><b>Output:</b></div><pre>${esc(String(out).replace(/\s+$/, '') || '(no output)')}</pre>
+          <div><b>Result:</b> ${d.ok ? 'Passed' : 'Failed'}</div></li>`;
+      });
+      body += '</ol></div>';
+    });
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Lab record - Experiment ${esc(w.id)} - ${esc(roll)}</title><style>
+      @page { size: A4; margin: 18mm 16mm 20mm 16mm; }
+      body { font-family: "Times New Roman", Times, serif; font-size: 12pt; color: #000; background: #fff; margin: 0; }
+      .hdr, .ftr { position: fixed; left: 0; right: 0; background: #fff; color: #000; }
+      .hdr { top: 0; } .ftr { bottom: 0; }
+      .hdr .inst { text-align: center; font-size: 13pt; }
+      .hdr .line { display: flex; justify-content: space-between; margin-top: 6pt; }
+      .ftr { display: flex; justify-content: space-between; padding: 0 24pt; }
+      table.page { width: 100%; border-collapse: collapse; } table.page td { padding: 0; }
+      .sp-top { height: 52pt; } .sp-bot { height: 30pt; }
+      .exp { text-align: center; font-weight: bold; margin: 6pt 0 10pt; }
+      .stmt { font-weight: bold; margin: 0 0 12pt; }
+      .h { font-weight: bold; margin: 12pt 0 4pt; }
+      .desc div, .desc li { margin: 0; } .desc ul { margin: 2pt 0 2pt 18pt; padding: 0; } .desc .gap { height: 4pt; }
+      .desc code, .desc pre, .desc .mdcode { font-family: "Courier New", monospace; font-size: 10.5pt; background: none; border: none; color: #000; padding: 0; }
+      pre { font-family: "Courier New", monospace; font-size: 10.5pt; white-space: pre-wrap; word-break: break-word; margin: 2pt 0 6pt; color: #000; background: none; }
+      .fn { font-style: italic; margin: 6pt 0 0; }
+      ol.tc { margin: 0; padding-left: 18pt; } ol.tc li { margin-bottom: 8pt; page-break-inside: avoid; }
+      .prog { page-break-inside: auto; }
+      .prog + .prog { margin-top: 14pt; }
+      @media screen { body { max-width: 800px; margin: 0 auto; padding: 0 16px; } }
+    </style></head><body>
+      <div class="hdr"><div class="inst">${esc(inst)}</div><div class="line"><span>${esc(title)}</span><span>Date: ${esc(labDate) || '____________'}</span></div></div>
+      <div class="ftr"><span>Roll No.: ${esc(roll)}</span><span>Page No.: ________</span></div>
+      <table class="page"><thead><tr><td><div class="sp-top"></div></td></tr></thead><tfoot><tr><td><div class="sp-bot"></div></td></tr></tfoot>
+      <tbody><tr><td>${body}</td></tr></tbody></table>
+    </body></html>`;
+  }
+  function fmtDate(v) {
+    const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(v)); if (m) return `${m[3].padStart(2, '0')}-${m[2].padStart(2, '0')}-${m[1]}`;
+    return String(v);
   }
 
   /* ------------------------------------------------------------ open an item */

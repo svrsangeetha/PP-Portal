@@ -85,8 +85,10 @@
     const items = d.items.slice().sort(sortItems);
     let html = `<div class="card"><div class="row" style="justify-content:space-between"><h3>Weeks</h3><button class="btn small" id="addWeek">+ Add week</button></div>
       <p class="muted small">Students see only weeks with <b>Open = Y</b>. Deadline format: <code>2026-12-10 16:00</code>. <b>Count</b>: AUTO → included in the CIE average once the week is open or its deadline has passed; Y = always; N = never. To stop submissions after the lab, set <b>Allow late = N</b> (keep the week open so students can still see it). <b>Pre-lab required</b> → programs unlock after the pre-lab quiz.</p>
-      <div class="tgrid"><table><thead><tr><th>Week</th><th class="l">Title</th><th>Lab date</th><th>Deadline</th><th>Open</th><th>Count</th><th>Pre-lab required</th><th>Allow late</th><th></th></tr></thead><tbody>
-      ${weeks.map(w => `<tr data-w="${esc(w.Key)}"><td><b>${esc(w.Key)}</b></td><td class="l"><input class="wf" data-f="Title" value="${esc(w.Title)}" style="width:260px"></td>
+      <div class="tgrid"><table><thead><tr><th>Week</th><th class="l">Title / Experiment from the syllabus (printed in the record) / CO</th><th>Lab date</th><th>Deadline</th><th>Open</th><th>Count</th><th>Pre-lab required</th><th>Allow late</th><th></th></tr></thead><tbody>
+      ${weeks.map(w => `<tr data-w="${esc(w.Key)}"><td><b>${esc(w.Key)}</b></td><td class="l"><input class="wf" data-f="Title" value="${esc(w.Title)}" style="width:300px" placeholder="Title">
+          <textarea class="wf" data-f="Experiment" rows="2" style="width:300px;display:block;margin-top:4px;font:inherit;font-size:13px" placeholder="Experiment statement from the lab syllabus">${esc(w.Experiment)}</textarea>
+          <input class="wf" data-f="CO" value="${esc(w.CO)}" style="width:80px;margin-top:4px" placeholder="CO1"></td>
         <td><input class="wf" data-f="LabDate" value="${esc(w.LabDate)}" style="width:110px"></td><td><input class="wf" data-f="Deadline" value="${esc(w.Deadline)}" style="width:140px"></td>
         ${['Open', 'Count', 'PrelabRequired', 'AllowLate'].map(f => { const opts = f === 'Count' ? ['AUTO', 'Y', 'N'] : ['Y', 'N']; const cur = String(w[f] || (f === 'Count' ? 'AUTO' : f === 'AllowLate' ? 'Y' : 'N')).toUpperCase();
           return `<td><select class="wf" data-f="${f}">${opts.map(o => `<option ${cur === o || (o.length === 1 && cur.startsWith(o) && cur !== 'AUTO') ? 'selected' : ''}>${o}</option>`).join('')}</select></td>`; }).join('')}
@@ -379,10 +381,11 @@
         desc: get(r, C_.desc), starter: get(r, C_.starter), ref: get(r, C_.ref), marks: get(r, C_.marks).trim(), co: get(r, C_.co).trim(),
         req: get(r, C_.req), forbid: get(r, C_.forbid), samples: get(r, C_.samples).trim(), qs: get(r, C_.qs), from: get(r, C_.from).trim(), till: get(r, C_.till).trim(),
         dur: get(r, C_.dur).trim(), group: get(r, C_.group).trim(), order: get(r, C_.order).trim(), tests: [] };
-      if (!it.title && !it.ref && !it.qs) return;
+      if (!it.title && !it.ref && !it.qs && !(/^(week|experiment)$/.test(it.kind) && (it.desc.trim() || it.co))) return;
       const kmap = { program: 'lab', 'lab program': 'lab', 'pre-lab': 'prelab', 'pre lab': 'prelab', 'pre-lab quiz': 'prelab', 'viva quiz': 'viva', 'practical test': 'test', 'slip test': 'slip' };
       it.kind = kmap[it.kind] || it.kind;
-      if (!KINDS.includes(it.kind)) it.error = 'Unknown kind "' + it.kind + '"';
+      if (it.kind === 'experiment') it.kind = 'week';
+      if (!KINDS.includes(it.kind) && it.kind !== 'week') it.error = 'Unknown kind "' + it.kind + '"';
       Object.keys(tests).map(Number).sort((a, b) => a - b).forEach(n => {
         const t = tests[n], input = get(r, t.input === undefined ? -1 : t.input), code = get(r, t.code === undefined ? -1 : t.code), exp = get(r, t.expected === undefined ? -1 : t.expected);
         if (!input.trim() && !code.trim() && !exp.trim()) return;
@@ -397,6 +400,7 @@
     const orderNext = {};
     items.forEach(it => {
       if (it.error) return;
+      if (it.kind === 'week') { if (!it.week) it.error = 'Give the Week number'; it.id = 'week ' + it.week; it.exists = S.data.weeks.some(w => String(w.Key) === it.week); return; }
       it.exists = !!it.id && used.has(it.id.toUpperCase()) && S.data.items.some(x => String(x.Key).toUpperCase() === it.id.toUpperCase());
       if (!it.id) {
         const saved = S.data.items; S.data.items = saved.concat([...used].map(k => ({ Key: k })));
@@ -428,7 +432,8 @@
       <p class="small">One row per program or quiz. Excel (.xlsx) or CSV. Columns: <code>Week</code>, <code>Kind</code> (lab / prelab / viva / assignment / test / slip; empty = lab), <code>Item ID</code> (empty = automatic), <code>Title</code>, <code>Description</code>,
       <code>Starter</code>, <code>Reference</code> (your solution), <code>Marks</code>, <code>CO</code>, <code>Must use</code>, <code>Must not use</code>, <code>Sample tests</code> (how many of the first tests students can see; default 1),
       <code>Questions</code> (quizzes only, same format as the quiz editor), and for each test <code>Test 1 Input</code>, <code>Test 1 Code</code>, <code>Test 1 Expected</code>, <code>Test 2 Input</code> … (up to Test 20).
-      A test with <b>Code</b> is a func test; otherwise it is an io test. A row with an existing Item ID replaces that item.</p>
+      A test with <b>Code</b> is a func test; otherwise it is an io test. A row with an existing Item ID replaces that item.<br>
+      <b>Kind = week</b> rows set a week's details: <code>Week</code>, <code>Title</code>, <code>Description</code> = the experiment statement from the syllabus (printed in the student's record), <code>CO</code>, <code>Open from</code> = lab date, <code>Open till</code> = deadline.</p>
       <div class="row"><input type="file" id="uFile" accept=".xlsx,.xls,.csv"><button class="btn small ghost" id="uTpl">Download template (CSV)</button></div>
       <div id="uPreview"></div></div>`;
     $('uBack').onclick = () => renderItems();
@@ -443,7 +448,7 @@
       const ok = items.filter(i => !i.error).length;
       $('uPreview').innerHTML = `<div class="tgrid" style="margin-top:10px"><table><thead><tr><th>Row</th><th>Week</th><th>Kind</th><th>Item ID</th><th class="l">Title</th><th>Tests / Qs</th><th class="l">Status</th></tr></thead><tbody>
         ${items.map((it, k) => `<tr><td>${it.row}</td><td>${esc(it.week)}</td><td>${esc(it.kind)}</td><td>${esc(it.id || '')}${it.exists ? ' <span class="warn small">(replaces)</span>' : ''}</td><td class="l">${esc(it.title)}</td>
-          <td>${QUIZ[it.kind] ? textToQuiz(it.qs).length + ' Qs' : it.tests.length + ' tests'}</td><td class="l" id="ust${k}">${it.error ? `<span class="bad">✘ ${esc(it.error)}</span>` : '<span class="muted">ready</span>'}</td></tr>`).join('')}
+          <td>${it.kind === 'week' ? 'experiment' : QUIZ[it.kind] ? textToQuiz(it.qs).length + ' Qs' : it.tests.length + ' tests'}</td><td class="l" id="ust${k}">${it.error ? `<span class="bad">✘ ${esc(it.error)}</span>` : '<span class="muted">ready</span>'}</td></tr>`).join('')}
         </tbody></table></div>
         <div class="row" style="margin-top:10px"><button class="btn primary" id="uGo" ${ok ? '' : 'disabled'}>Generate expected outputs &amp; Save ${ok} item(s)</button><span class="muted small">Rows with ✘ are skipped.</span></div>`;
       $('uGo').onclick = () => saveUploaded(items);
@@ -457,6 +462,18 @@
       if (it.error) continue;
       cell.innerHTML = '<span class="muted">working…</span>';
       try {
+        if (it.kind === 'week') {
+          const wk = { Key: it.week };
+          if (it.title) wk.Title = it.title;
+          if (it.desc.trim()) wk.Experiment = it.desc.trim();
+          if (it.co) wk.CO = it.co;
+          if (it.from) wk.LabDate = it.from;
+          if (it.till) wk.Deadline = it.till;
+          if (!it.exists) Object.assign(wk, { Open: 'N', Count: 'AUTO', PrelabRequired: 'N', AllowLate: 'Y' });
+          const rw = await API.call({ action: 'tSaveWeek', key: S.key, week: wk });
+          if (!rw.ok) throw new Error(rw.error || 'not saved');
+          done++; cell.innerHTML = '<span class="ok">✔ saved</span>'; continue;
+        }
         const o = { Key: it.id, Kind: it.kind, Week: it.week, Order: it.order, Title: it.title, Description: it.desc, CO: it.co, OpenFrom: it.from, OpenTill: it.till, Duration: it.dur, Group: it.group, Visible: 'Y' };
         if (QUIZ[it.kind]) {
           const qs = textToQuiz(it.qs);
@@ -507,8 +524,11 @@
     let html = `<div class="card"><div class="row"><b>Week / slot:</b><select id="wSel">${weeks.map(w => `<option ${w === S.selWeek ? 'selected' : ''}>${esc(w)}</option>`).join('')}</select>
       <button class="btn small ghost" id="refresh">Refresh</button><span class="spacer"></span><span class="muted small" id="rt"></span></div>
       <p class="muted small">Green = all tests passed · yellow = some passed · blue = in progress · red = locked/failed. Click a cell to see the code and actions. Pastes = blocked paste attempts; typed = typed ÷ written characters.</p>
-      <div class="tgrid"><table><thead><tr><th class="l">Roll</th><th class="l">Name</th>${its.map(i => `<th title="${esc(i.Title)}">${esc(i.Key)}<br><span class="muted small">${esc(kindOf(i))}</span><br><button class="btn small ghost" data-regrade="${esc(i.Key)}" ${QUIZ[kindOf(i)] ? 'disabled' : ''}>re-evaluate</button></th>`).join('')}</tr></thead><tbody>
-      ${studs.map(s => `<tr><td class="l">${esc(s.Roll || s.Key)}</td><td class="l">${esc(s.Name)}</td>${its.map(i => {
+      <div class="tgrid"><table><thead><tr><th class="l">Roll</th><th class="l">Name</th><th title="Programs submitted out of the programs of this week">Programs done</th>${its.map(i => `<th title="${esc(i.Title)}">${esc(i.Key)}<br><span class="muted small">${esc(kindOf(i))}</span><br><button class="btn small ghost" data-regrade="${esc(i.Key)}" ${QUIZ[kindOf(i)] ? 'disabled' : ''}>re-evaluate</button></th>`).join('')}</tr></thead><tbody>
+      ${studs.map(s => `<tr><td class="l">${esc(s.Roll || s.Key)}</td><td class="l">${esc(s.Name)}</td>${(() => {
+        const labs = its.filter(i => kindOf(i) === 'lab' || kindOf(i) === 'assignment' || kindOf(i) === 'test');
+        const dn = labs.filter(i => (P[s.Key + '|' + i.Key] || {}).Status === 'SUBMITTED').length;
+        return `<td class="${labs.length && dn === labs.length ? 'cell-ok' : dn ? 'cell-part' : ''}"><b>${dn}</b> / ${labs.length}</td>`; })()}${its.map(i => {
         const p = P[s.Key + '|' + i.Key];
         if (!p) return '<td class="muted">–</td>';
         const sub = p.Status === 'SUBMITTED', full = num(p.Total) > 0 && num(p.Passed) === num(p.Total);

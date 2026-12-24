@@ -12,7 +12,7 @@ var Core = (function () {
   var TABLES = {
     Settings: ['Key', 'Value', 'Notes'],
     Students: ['Key', 'Password', 'Name', 'Roll', 'Seq', 'Batch', 'Email', 'MustChange', 'Notes'],
-    Weeks: ['Key', 'Title', 'LabDate', 'Deadline', 'Open', 'Count', 'PrelabRequired', 'AllowLate'],
+    Weeks: ['Key', 'Title', 'LabDate', 'Deadline', 'Open', 'Count', 'PrelabRequired', 'AllowLate', 'Experiment', 'CO'],
     Items: ['Key', 'Kind', 'Week', 'Order', 'Title', 'Description', 'Starter', 'Tests', 'Reference', 'Marks', 'CO', 'OpenFrom', 'OpenTill', 'Visible', 'Group', 'Duration', 'Extra'],
     Progress: ['Key', 'UserId', 'ItemId', 'Files', 'Status', 'Passed', 'Total', 'Score', 'Max', 'Keys', 'Typed', 'Base', 'CodeLen', 'Pastes', 'Violations', 'StartedAt', 'SubmittedAt', 'LastSaved', 'Locked', 'Device', 'Finger', 'Late', 'Result'],
     Marks: ['Key', 'UserId', 'Week', 'Record', 'Pre', 'Exp', 'Viva', 'Conduct', 'Remarks'],
@@ -375,7 +375,7 @@ var Core = (function () {
     return {
       ok: true, now: new Date(db.now()).toISOString(), title: settings.COURSE_TITLE, scheme: scheme(settings), modes: modes,
       student: { userId: str(s.Key), name: str(s.Name), roll: str(s.Roll) },
-      weeks: weeks.map(function (w) { return { id: str(w.Key), title: str(w.Title), deadline: str(w.Deadline), deadlineMs: parseTime(w.Deadline, settings), prelabRequired: yes(w.PrelabRequired, false), allowLate: yes(w.AllowLate, true) }; })
+      weeks: weeks.map(function (w) { return { id: str(w.Key), title: str(w.Title), experiment: str(w.Experiment), co: str(w.CO), labDate: str(w.LabDate), deadline: str(w.Deadline), deadlineMs: parseTime(w.Deadline, settings), prelabRequired: yes(w.PrelabRequired, false), allowLate: yes(w.AllowLate, true) }; })
         .sort(function (a, b) { return num(a.id) - num(b.id) || a.id.localeCompare(b.id); }),
       items: vis.map(function (it) { var o = sanitizeItem(it); var w = itemOpenWindow(it, settings, db.now()); o.closed = !w.open; o.openTillMs = parseTime(it.OpenTill, settings); return o; })
         .sort(function (a, b) { return a.order - b.order || a.id.localeCompare(b.id); }),
